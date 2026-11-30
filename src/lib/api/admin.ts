@@ -350,6 +350,22 @@ export const adminApi = {
     return apiClient.post<ApiResponse<{ sessionId: string; promoted: number; graduated: number; skipped: number; total: number; completedAt: string }>>(`/api/admin/enrollment/promotion/${sessionId}/run`, {});
   },
 
+  async getPromotionPreview(sessionId: string, classId?: string): Promise<ApiResponse<any[]>> {
+    return apiClient.get<ApiResponse<any[]>>(`/api/admin/enrollment/promotion-preview/${sessionId}`, classId ? { classId } : {});
+  },
+
+  async executePromotion(sessionId: string, actions: Array<{ studentId: string; action: string; targetLevel?: string; reason?: string }>): Promise<ApiResponse<{ promoted: number; graduated: number; repeated: number; leftSchool: number; needsDecision: number; total: number }>> {
+    return apiClient.post<ApiResponse<{ promoted: number; graduated: number; repeated: number; leftSchool: number; needsDecision: number; total: number }>>(`/api/admin/enrollment/execute-promotion/${sessionId}`, { actions });
+  },
+
+  async startNextTerm(sessionId: string, targetTerm: string): Promise<ApiResponse<{ sessionId: string; fromTerm: string; toTerm: string; clonedCount: number }>> {
+    return apiClient.post<ApiResponse<{ sessionId: string; fromTerm: string; toTerm: string; clonedCount: number }>>(`/api/admin/enrollment/start-next-term/${sessionId}`, { targetTerm });
+  },
+
+  async recalculateClassEnrollments(sessionId: string): Promise<ApiResponse<{ sessionId: string; classesUpdated: number }>> {
+    return apiClient.post<ApiResponse<{ sessionId: string; classesUpdated: number }>>(`/api/admin/enrollment/recalculate-enrollments/${sessionId}`, {});
+  },
+
   // Academic Sessions/Terms
   async getAllSessions(): Promise<ApiResponse<AcademicSession[]>> {
     return apiClient.get<ApiResponse<AcademicSession[]>>("/api/admin/config/sessions");

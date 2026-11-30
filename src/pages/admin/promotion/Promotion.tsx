@@ -22,6 +22,8 @@ import {
   Loader2,
   ArrowRight,
   Calendar,
+  XCircle,
+  ArrowDownCircle,
 } from "lucide-react";
 
 interface AcademicSession {
@@ -35,13 +37,36 @@ interface AcademicSession {
   }>;
 }
 
+interface PromotionPreviewStudent {
+  studentId: string;
+  admissionNumber: string;
+  firstName: string;
+  lastName: string;
+  currentLevel: string;
+  currentClass: string;
+  currentClassId: string;
+  nextLevel: string;
+  defaultAction: string;
+  reason: string;
+}
+
+interface PromotionAction {
+  studentId: string;
+  action: "PROMOTE" | "REPEAT" | "GRADUATE" | "LEFT_SCHOOL" | "NEEDS_DECISION";
+  targetLevel?: string;
+  reason?: string;
+}
+
 export default function Promotion() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [selectedSessionId, setSelectedSessionId] = useState("");
-  const [verificationResult, setVerificationResult] = useState<any>(null);
-  const [promotionResult, setPromotionResult] = useState<any>(null);
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [previewData, setPreviewData] = useState<PromotionPreviewStudent[]>([]);
+  const [studentActions, setStudentActions] = useState<Map<string, PromotionAction>>(new Map());
+  const [executionResult, setExecutionResult] = useState<any>(null);
   const [error, setError] = useState("");
+  const [step, setStep] = useState<"select" | "preview" | "result">("select");
 
   // Fetch all sessions
   const { data: sessionsData, isLoading: sessionsLoading } = useQuery({
@@ -49,33 +74,52 @@ export default function Promotion() {
     queryFn: () => adminApi.getAllSessions(),
   });
 
-  const sessions = sessionsData?.data || [];
+  // Fetch classes for filtering
+  const { data: classesData } = useQuery({
+    queryKey: ["classes"],
+    queryFn: () => adminApi.getAllClasses(),
+  });
 
-  // Verify promotion mutation
-  const verifyMutation = useMutation({
-    mutationFn: (sessionId: string) => adminApi.verifyPromotion(sessionId),
+  const sessions = sessionsData?.data || [];
+  const classes = classesData?.data || [];
+
+  // Preview mutation
+  const previewMutation = useMutation({
+    mutationFn: ({ sessionId, classId }: { sessionId: string; classId?: string }) =>
+      adminApi.getPromotionPreview(sessionId, classId),
     onSuccess: (data) => {
-      setVerificationResult(data.data);
-      setPromotionResult(null);
+      setPreviewData(data.data || []);
+      // Initialize student actions with defaults
+      const actionsMap = new Map<string, PromotionAction>();
+      data.data?.forEach((student: PromotionPreviewStudent) => {
+        actionsMap.set(student.studentId, {
+          studentId: student.studentId,
+          action: student.defaultAction as any,
+          reason: student.reason,
+        });
+      });
+      setStudentActions(actionsMap);
+      setStep("preview");
       setError("");
     },
     onError: (err: any) => {
-      setError(err.message || "Verification failed");
-      setVerificationResult(null);
+      setError(err.message || "Failed to load preview");
+      setPreviewData([]);
     },
   });
 
-  // Run promotion mutation
-  const promotionMutation = useMutation({
-    mutationFn: (sessionId: string) => adminApi.runPromotion(sessionId),
+  // Execute promotion mutation
+  const executeMutation = useMutation({
+    mutationFn: ({ sessionId, actions }: { sessionId: string; actions: PromotionAction[] }) =>
+      adminApi.executePromotion(sessionId, actions),
     onSuccess: (data) => {
-      setPromotionResult(data.data);
+      setExecutionResult(data.data);
+      setStep("result");
       setError("");
       queryClient.invalidateQueries({ queryKey: ["sessions"] });
     },
     onError: (err: any) => {
-      setError(err.message || "Promotion failed");
-      setPromotionResult(null);
+      setError(err.message || "Promotion execution failed");
     },
   });
 
@@ -83,34 +127,89 @@ export default function Promotion() {
   const completedTerms = selectedSession?.terms?.filter((t: any) => t.status === "COMPLETED") || [];
   const isReady = completedTerms.length === 3;
 
-  const handleVerify = () => {
+  const handleLoadPreview = () => {
     if (!selectedSessionId) {
       setError("Please select a session");
       return;
     }
-    verifyMutation.mutate(selectedSessionId);
+    if (!isReady) {
+      setError("All 3 terms must be completed before promotion");
+      return;
+    }
+    previewMutation.mutate({ sessionId: selectedSessionId, classId: selectedClassId || undefined });
   };
 
-  const handleRunPromotion = () => {
+  const handleActionChange = (studentId: string, action: string) => {
+    setStudentActions((prev) => {
+      const newMap = new Map(prev);
+      const current = newMap.get(studentId);
+      newMap.set(studentId, {
+        studentId,
+        action: action as any,
+        reason: current?.reason,
+      });
+      return newMap;
+    });
+  };
+
+  const handleMarkAllP5 = (action: "PROMOTE" | "REPEAT" | "LEFT_SCHOOL") => {
+    setStudentActions((prev) => {
+      const newMap = new Map(prev);
+      previewData.forEach((student) => {
+        if (student.currentLevel === "PRIMARY_5") {
+          const current = newMap.get(student.studentId);
+          newMap.set(student.studentId, {
+            studentId: student.studentId,
+            action,
+            reason: current?.reason,
+          });
+        }
+      });
+      return newMap;
+    });
+  };
+
+  const handleExecute = () => {
     if (!selectedSessionId) {
       setError("Please select a session");
       return;
     }
-    if (!verificationResult?.canPromote) {
-      setError("Session is not ready for promotion");
+
+    const actions = Array.from(studentActions.values());
+    const needsDecision = actions.filter((a) => a.action === "NEEDS_DECISION").length;
+
+    if (needsDecision > 0) {
+      setError(`${needsDecision} students still need decisions. Please resolve them before executing.`);
       return;
     }
-    if (!confirm("Are you sure you want to run promotion? This will automatically promote all students except Primary 5.")) {
+
+    if (!confirm(`Are you sure you want to execute promotion for ${actions.length} students?`)) {
       return;
     }
-    promotionMutation.mutate(selectedSessionId);
+
+    executeMutation.mutate({ sessionId: selectedSessionId, actions });
   };
 
   const handleReset = () => {
     setSelectedSessionId("");
-    setVerificationResult(null);
-    setPromotionResult(null);
+    setSelectedClassId("");
+    setPreviewData([]);
+    setStudentActions(new Map());
+    setExecutionResult(null);
     setError("");
+    setStep("select");
+  };
+
+  const filteredPreview = selectedClassId
+    ? previewData.filter((s) => s.currentClassId === selectedClassId)
+    : previewData;
+
+  const actionCounts = {
+    PROMOTE: Array.from(studentActions.values()).filter((a) => a.action === "PROMOTE").length,
+    REPEAT: Array.from(studentActions.values()).filter((a) => a.action === "REPEAT").length,
+    GRADUATE: Array.from(studentActions.values()).filter((a) => a.action === "GRADUATE").length,
+    LEFT_SCHOOL: Array.from(studentActions.values()).filter((a) => a.action === "LEFT_SCHOOL").length,
+    NEEDS_DECISION: Array.from(studentActions.values()).filter((a) => a.action === "NEEDS_DECISION").length,
   };
 
   if (sessionsLoading) {
@@ -143,214 +242,335 @@ export default function Promotion() {
         </Button>
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Student Promotion</h1>
-          <p className="text-sm text-muted-foreground">Automatic student promotion at end of academic year</p>
+          <p className="text-sm text-muted-foreground">Manual student promotion with review and approval</p>
         </div>
       </div>
 
-        {/* Session Selection */}
+      {step === "select" && (
+        <>
+          {/* Session Selection */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Calendar className="size-5" />
+                Select Academic Session
+              </CardTitle>
+              <CardDescription>
+                Choose the session to promote students from. All 3 terms must be completed.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid gap-2 max-w-md">
+                <label className="text-sm font-medium">Academic Session</label>
+                <Select value={selectedSessionId} onValueChange={setSelectedSessionId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select a session" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {sessions.map((session: AcademicSession) => (
+                      <SelectItem key={session.id} value={session.id}>
+                        {session.session} ({session.status})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {selectedSession && (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium">Terms Status:</span>
+                    <Badge variant={isReady ? "default" : "secondary"}>
+                      {completedTerms.length}/3 Completed
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedSession.terms.map((term: any) => (
+                      <Badge
+                        key={term.id}
+                        variant={term.status === "COMPLETED" ? "default" : "outline"}
+                      >
+                        {term.term.replace("_", " ")} - {term.status}
+                      </Badge>
+                    ))}
+                  </div>
+                  {!isReady && (
+                    <Alert className="mt-3">
+                      <AlertTriangle className="size-4" />
+                      <AlertDescription>
+                        All 3 terms must be completed before promotion can run.
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                </div>
+              )}
+
+              <Button
+                onClick={handleLoadPreview}
+                disabled={!selectedSessionId || !isReady || previewMutation.isPending}
+              >
+                {previewMutation.isPending ? (
+                  <Loader2 className="size-4 mr-2 animate-spin" />
+                ) : (
+                  <Users className="size-4 mr-2" />
+                )}
+                Load Promotion Preview
+              </Button>
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      {step === "preview" && (
+        <>
+          {/* Controls */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Users className="size-5" />
+                Promotion Preview
+              </CardTitle>
+              <CardDescription>
+                Review and customize promotion actions for each student
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex gap-4">
+                <div className="grid gap-2 max-w-md">
+                  <label className="text-sm font-medium">Filter by Class</label>
+                  <Select value={selectedClassId} onValueChange={setSelectedClassId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="All Classes" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="">All Classes</SelectItem>
+                      {classes.map((cls: any) => (
+                        <SelectItem key={cls.id} value={cls.id}>
+                          {cls.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-5">
+                <div className="p-3 border rounded-lg bg-blue-50">
+                  <div className="text-sm text-muted-foreground">Promote</div>
+                  <p className="text-xl font-bold">{actionCounts.PROMOTE}</p>
+                </div>
+                <div className="p-3 border rounded-lg bg-yellow-50">
+                  <div className="text-sm text-muted-foreground">Repeat</div>
+                  <p className="text-xl font-bold">{actionCounts.REPEAT}</p>
+                </div>
+                <div className="p-3 border rounded-lg bg-purple-50">
+                  <div className="text-sm text-muted-foreground">Graduate</div>
+                  <p className="text-xl font-bold">{actionCounts.GRADUATE}</p>
+                </div>
+                <div className="p-3 border rounded-lg bg-red-50">
+                  <div className="text-sm text-muted-foreground">Left School</div>
+                  <p className="text-xl font-bold">{actionCounts.LEFT_SCHOOL}</p>
+                </div>
+                <div className="p-3 border rounded-lg bg-gray-50">
+                  <div className="text-sm text-muted-foreground">Needs Decision</div>
+                  <p className="text-xl font-bold">{actionCounts.NEEDS_DECISION}</p>
+                </div>
+              </div>
+
+              {actionCounts.NEEDS_DECISION > 0 && (
+                <Alert className="bg-yellow-50 border-yellow-200">
+                  <AlertTriangle className="size-4 text-yellow-600" />
+                  <AlertDescription className="text-yellow-800">
+                    {actionCounts.NEEDS_DECISION} students need decisions before execution.
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <div className="flex gap-2 flex-wrap">
+                <Button onClick={handleReset} variant="outline">
+                  Back
+                </Button>
+                <Button
+                  onClick={() => handleMarkAllP5("PROMOTE")}
+                  variant="outline"
+                  size="sm"
+                >
+                  Mark All P5 as Promote
+                </Button>
+                <Button
+                  onClick={() => handleMarkAllP5("REPEAT")}
+                  variant="outline"
+                  size="sm"
+                >
+                  Mark All P5 as Repeat
+                </Button>
+                <Button
+                  onClick={() => handleMarkAllP5("LEFT_SCHOOL")}
+                  variant="outline"
+                  size="sm"
+                >
+                  Mark All P5 as Left School
+                </Button>
+                <Button
+                  onClick={handleExecute}
+                  disabled={executeMutation.isPending || actionCounts.NEEDS_DECISION > 0}
+                  className="ml-auto"
+                >
+                  {executeMutation.isPending ? (
+                    <Loader2 className="size-4 mr-2 animate-spin" />
+                  ) : (
+                    <ArrowUpCircle className="size-4 mr-2" />
+                  )}
+                  Execute Promotion
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Student List */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Students ({filteredPreview.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2 max-h-[600px] overflow-y-auto">
+                {filteredPreview.map((student) => {
+                  const action = studentActions.get(student.studentId);
+                  return (
+                    <div
+                      key={student.studentId}
+                      className="flex items-center gap-4 p-3 border rounded-lg hover:bg-gray-50"
+                    >
+                      <div className="flex-1">
+                        <div className="font-medium">
+                          {student.firstName} {student.lastName}
+                        </div>
+                        <div className="text-sm text-muted-foreground">
+                          {student.admissionNumber} • {student.currentClass}
+                        </div>
+                      </div>
+                      <Badge variant="outline">{student.currentLevel}</Badge>
+                      <ArrowRight className="size-4 text-muted-foreground" />
+                      <Badge variant="outline">{student.nextLevel || "N/A"}</Badge>
+                      <Select
+                        value={action?.action || "NEEDS_DECISION"}
+                        onValueChange={(value) => handleActionChange(student.studentId, value)}
+                      >
+                        <SelectTrigger className="w-[140px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="PROMOTE">
+                            <div className="flex items-center gap-2">
+                              <ArrowUpCircle className="size-3 text-blue-600" />
+                              Promote
+                            </div>
+                          </SelectItem>
+                          <SelectItem value="REPEAT">
+                            <div className="flex items-center gap-2">
+                              <ArrowDownCircle className="size-3 text-yellow-600" />
+                              Repeat
+                            </div>
+                          </SelectItem>
+                          <SelectItem value="GRADUATE">
+                            <div className="flex items-center gap-2">
+                              <GraduationCap className="size-3 text-purple-600" />
+                              Graduate
+                            </div>
+                          </SelectItem>
+                          <SelectItem value="LEFT_SCHOOL">
+                            <div className="flex items-center gap-2">
+                              <XCircle className="size-3 text-red-600" />
+                              Left School
+                            </div>
+                          </SelectItem>
+                          <SelectItem value="NEEDS_DECISION">
+                            <div className="flex items-center gap-2">
+                              <AlertTriangle className="size-3 text-gray-600" />
+                              Needs Decision
+                            </div>
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      {step === "result" && executionResult && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <Calendar className="size-5" />
-              Select Academic Session
+              <CheckCircle className="size-5 text-green-600" />
+              Promotion Complete
             </CardTitle>
-            <CardDescription>
-              Choose the session to promote students from. All 3 terms must be completed.
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-2 max-w-md">
-              <label className="text-sm font-medium">Academic Session</label>
-              <Select value={selectedSessionId} onValueChange={setSelectedSessionId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a session" />
-                </SelectTrigger>
-                <SelectContent>
-                  {sessions.map((session: AcademicSession) => (
-                    <SelectItem key={session.id} value={session.id}>
-                      {session.session} ({session.status})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {selectedSession && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">Terms Status:</span>
-                  <Badge variant={isReady ? "default" : "secondary"}>
-                    {completedTerms.length}/3 Completed
-                  </Badge>
+            <div className="grid gap-4 md:grid-cols-5">
+              <div className="p-4 border rounded-lg bg-blue-50">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                  <ArrowUpCircle className="size-4" />
+                  Promoted
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {selectedSession.terms.map((term: any) => (
-                    <Badge
-                      key={term.id}
-                      variant={term.status === "COMPLETED" ? "default" : "outline"}
-                    >
-                      {term.term.replace("_", " ")} - {term.status}
-                    </Badge>
-                  ))}
-                </div>
-                {!isReady && (
-                  <Alert className="mt-3">
-                    <AlertTriangle className="size-4" />
-                    <AlertDescription>
-                      All 3 terms must be completed before promotion can run.
-                    </AlertDescription>
-                  </Alert>
-                )}
+                <p className="text-2xl font-bold">{executionResult.promoted}</p>
               </div>
-            )}
-
-            <div className="flex gap-2">
-              <Button
-                onClick={handleVerify}
-                disabled={!selectedSessionId || verifyMutation.isPending}
-              >
-                {verifyMutation.isPending ? (
-                  <Loader2 className="size-4 mr-2 animate-spin" />
-                ) : (
-                  <CheckCircle className="size-4 mr-2" />
-                )}
-                Verify Promotion
-              </Button>
-              <Button variant="outline" onClick={handleReset}>
-                Reset
-              </Button>
+              <div className="p-4 border rounded-lg bg-yellow-50">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                  <ArrowDownCircle className="size-4" />
+                  Repeated
+                </div>
+                <p className="text-2xl font-bold">{executionResult.repeated}</p>
+              </div>
+              <div className="p-4 border rounded-lg bg-purple-50">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                  <GraduationCap className="size-4" />
+                  Graduated
+                </div>
+                <p className="text-2xl font-bold">{executionResult.graduated}</p>
+              </div>
+              <div className="p-4 border rounded-lg bg-red-50">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                  <XCircle className="size-4" />
+                  Left School
+                </div>
+                <p className="text-2xl font-bold">{executionResult.leftSchool}</p>
+              </div>
+              <div className="p-4 border rounded-lg bg-gray-50">
+                <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
+                  <Users className="size-4" />
+                  Total
+                </div>
+                <p className="text-2xl font-bold">{executionResult.total}</p>
+              </div>
             </div>
+
+            <Alert className="bg-blue-50 border-blue-200">
+              <CheckCircle className="size-4 text-blue-600" />
+              <AlertDescription className="text-blue-800">
+                Promotion completed successfully. Students have been enrolled in the next academic session.
+                Class enrollments have been created with PENDING status. Use the "Start Next Term" feature
+                to activate enrollments when the new session begins.
+              </AlertDescription>
+            </Alert>
+
+            <Button onClick={handleReset} variant="outline" className="w-full">
+              Process Another Session
+            </Button>
           </CardContent>
         </Card>
+      )}
 
-        {/* Error Display */}
-        {error && (
-          <Alert variant="destructive">
-            <AlertTriangle className="size-4" />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-
-        {/* Verification Result */}
-        {verificationResult && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <CheckCircle className="size-5 text-green-600" />
-                Verification Result
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-3">
-                <div className="p-4 border rounded-lg">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <Users className="size-4" />
-                    Total Students
-                  </div>
-                  <p className="text-2xl font-bold">{verificationResult.totalStudents}</p>
-                </div>
-                <div className="p-4 border rounded-lg">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <ArrowUpCircle className="size-4" />
-                    Ready to Promote
-                  </div>
-                  <p className="text-2xl font-bold">{verificationResult.readyToPromote}</p>
-                </div>
-                <div className="p-4 border rounded-lg">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <CheckCircle className="size-4" />
-                    Can Promote
-                  </div>
-                  <p className="text-2xl font-bold">
-                    {verificationResult.canPromote ? "Yes" : "No"}
-                  </p>
-                </div>
-              </div>
-
-              {verificationResult.canPromote && (
-                <>
-                  <Alert className="bg-yellow-50 border-yellow-200">
-                    <AlertTriangle className="size-4 text-yellow-600" />
-                    <AlertDescription className="text-yellow-800">
-                      <strong>Important:</strong> Primary 5 students will be skipped for manual handling.
-                      Primary 6 students will be graduated. All other students will be promoted to the next level.
-                    </AlertDescription>
-                  </Alert>
-
-                  <Button
-                    onClick={handleRunPromotion}
-                    disabled={promotionMutation.isPending}
-                    className="w-full"
-                    size="lg"
-                  >
-                    {promotionMutation.isPending ? (
-                      <Loader2 className="size-4 mr-2 animate-spin" />
-                    ) : (
-                      <ArrowUpCircle className="size-4 mr-2" />
-                    )}
-                    Run Promotion
-                  </Button>
-                </>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Promotion Result */}
-        {promotionResult && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <GraduationCap className="size-5 text-green-600" />
-                Promotion Complete
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-4">
-                <div className="p-4 border rounded-lg bg-green-50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <Users className="size-4" />
-                    Total Processed
-                  </div>
-                  <p className="text-2xl font-bold">{promotionResult.total}</p>
-                </div>
-                <div className="p-4 border rounded-lg bg-blue-50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <ArrowUpCircle className="size-4" />
-                    Promoted
-                  </div>
-                  <p className="text-2xl font-bold">{promotionResult.promoted}</p>
-                </div>
-                <div className="p-4 border rounded-lg bg-purple-50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <GraduationCap className="size-4" />
-                    Graduated
-                  </div>
-                  <p className="text-2xl font-bold">{promotionResult.graduated}</p>
-                </div>
-                <div className="p-4 border rounded-lg bg-yellow-50">
-                  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-                    <AlertTriangle className="size-4" />
-                    Skipped (P5)
-                  </div>
-                  <p className="text-2xl font-bold">{promotionResult.skipped}</p>
-                </div>
-              </div>
-
-              <Alert className="bg-blue-50 border-blue-200">
-                <CheckCircle className="size-4 text-blue-600" />
-                <AlertDescription className="text-blue-800">
-                  Promotion completed successfully. Students have been enrolled in the next academic session.
-                  Primary 5 students require manual handling. Use the Bulk Transfer feature to move them to Primary 6.
-                </AlertDescription>
-              </Alert>
-
-              <Button onClick={handleReset} variant="outline" className="w-full">
-                Process Another Session
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+      {/* Error Display */}
+      {error && (
+        <Alert variant="destructive">
+          <AlertTriangle className="size-4" />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </div>
   );
 }
