@@ -314,7 +314,7 @@ export const adminApi = {
   },
 
   async getEnrollmentsByClass(classId: string, academicYear: string, term: Term, status?: EnrollmentStatus): Promise<ApiResponse<Enrollment[]>> {
-    return apiClient.get<ApiResponse<Enrollment[]>>("/api/admin/enrollment/class", { classId, academicYear, term, status });
+    return apiClient.get<ApiResponse<Enrollment[]>>(`/api/admin/enrollment/class/${classId}`, { academicYear, term, status });
   },
 
   async getEnrollmentsBySection(sectionId: string, academicYear: string, term: Term, status?: EnrollmentStatus): Promise<ApiResponse<Enrollment[]>> {

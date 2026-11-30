@@ -89,9 +89,7 @@ export default function BulkTransfer() {
   const { classId } = useParams<{ classId: string }>();
 
   const [selectedStudents, setSelectedStudents] = useState<Set<string>>(new Set());
-  const [transferMode, setTransferMode] = useState<"section" | "class">("section");
   const [targetClassId, setTargetClassId] = useState("");
-  const [targetSectionId, setTargetSectionId] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [isTransferring, setIsTransferring] = useState(false);
   const [error, setError] = useState("");
@@ -131,22 +129,22 @@ export default function BulkTransfer() {
   const currentClass = classData?.data;
   const enrollments = enrollmentsData?.data || [];
   const targetClass = allClasses?.data?.find((c: Class) => c.id === targetClassId);
-  const targetSection = targetClass?.sections?.find((s: Section) => s.id === targetSectionId);
 
   const handleSelectAll = () => {
     if (selectedStudents.size === enrollments.length) {
       setSelectedStudents(new Set());
     } else {
-      setSelectedStudents(new Set(enrollments.map((e: any) => e.student?.id).filter(Boolean)));
+      setSelectedStudents(new Set(enrollments.map((e: any) => e.id).filter(Boolean)));
     }
   };
 
-  const handleSelectStudent = (studentId: string) => {
+  const handleSelectStudent = (enrollmentId: string) => {
+    if (!enrollmentId) return;
     const newSelection = new Set(selectedStudents);
-    if (newSelection.has(studentId)) {
-      newSelection.delete(studentId);
+    if (newSelection.has(enrollmentId)) {
+      newSelection.delete(enrollmentId);
     } else {
-      newSelection.add(studentId);
+      newSelection.add(enrollmentId);
     }
     setSelectedStudents(newSelection);
   };
@@ -161,12 +159,7 @@ export default function BulkTransfer() {
       return;
     }
 
-    if (!targetSectionId) {
-      setError("Please select a target section");
-      return;
-    }
-
-    if (transferMode === "class" && !targetClassId) {
+    if (!targetClassId) {
       setError("Please select a target class");
       return;
     }
@@ -177,11 +170,10 @@ export default function BulkTransfer() {
 
     try {
       const transfers = enrollments
-        .filter((e: any) => selectedStudents.has(e.student?.id))
+        .filter((e: any) => selectedStudents.has(e.id))
         .map((e: any) => ({
           enrollmentId: e.id,
-          newClassId: transferMode === "class" ? targetClassId : undefined,
-          newSectionId: targetSectionId,
+          newClassId: targetClassId,
         }));
 
       const response = await adminApi.bulkTransferStudentsWithClass(transfers);
@@ -195,9 +187,7 @@ export default function BulkTransfer() {
 
   const handleReset = () => {
     setSelectedStudents(new Set());
-    setTransferMode("section");
     setTargetClassId("");
-    setTargetSectionId("");
     setSearchTerm("");
     setError("");
     setResults(null);
@@ -381,8 +371,8 @@ export default function BulkTransfer() {
                       <TableRow key={enrollment.id}>
                         <TableCell>
                           <Checkbox
-                            checked={selectedStudents.has(enrollment.student?.id)}
-                            onCheckedChange={() => handleSelectStudent(enrollment.student?.id)}
+                            checked={selectedStudents.has(enrollment.id)}
+                            onCheckedChange={() => handleSelectStudent(enrollment.id)}
                           />
                         </TableCell>
                         <TableCell className="font-medium">{enrollment.student?.admissionNumber}</TableCell>
@@ -412,84 +402,25 @@ export default function BulkTransfer() {
             <CardTitle>Transfer Configuration</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            {/* Transfer Mode */}
-            <div className="space-y-2">
-              <Label>Transfer Mode</Label>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant={transferMode === "section" ? "default" : "outline"}
-                  onClick={() => {
-                    setTransferMode("section");
-                    setTargetClassId("");
-                    setTargetSectionId("");
-                  }}
-                  size="sm"
-                >
-                  Section Only
-                </Button>
-                <Button
-                  type="button"
-                  variant={transferMode === "class" ? "default" : "outline"}
-                  onClick={() => {
-                    setTransferMode("class");
-                    setTargetSectionId("");
-                  }}
-                  size="sm"
-                >
-                  Class + Section
-                </Button>
-              </div>
-            </div>
-
             {/* Target Class Selection */}
-            {transferMode === "class" && (
-              <div className="space-y-2">
-                <Label htmlFor="targetClass">Target Class</Label>
-                <Select value={targetClassId} onValueChange={setTargetClassId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select class to transfer to" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {allClasses?.data?.map((cls: Class) => (
-                      <SelectItem key={cls.id} value={cls.id}>
-                        {cls.className || cls.name} ({cls.level})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            {/* Target Section Selection */}
             <div className="space-y-2">
-              <Label htmlFor="targetSection">Target Section</Label>
-              <Select
-                value={targetSectionId}
-                onValueChange={setTargetSectionId}
-                disabled={transferMode === "class" && !targetClassId}
-              >
+              <Label htmlFor="targetClass">Target Class</Label>
+              <Select value={targetClassId} onValueChange={setTargetClassId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select section to transfer to" />
+                  <SelectValue placeholder="Select class to transfer to" />
                 </SelectTrigger>
                 <SelectContent>
-                  {transferMode === "class"
-                    ? targetClass?.sections?.map((section: Section) => (
-                        <SelectItem key={section.id} value={section.id}>
-                          {section.name} ({section.currentEnrollment || 0} students)
-                        </SelectItem>
-                      ))
-                    : currentClass.sections?.map((section: Section) => (
-                        <SelectItem key={section.id} value={section.id}>
-                          {section.name} ({section.currentEnrollment || 0} students)
-                        </SelectItem>
-                      ))}
+                  {allClasses?.data?.map((cls: Class) => (
+                    <SelectItem key={cls.id} value={cls.id}>
+                      {cls.className || cls.name} ({cls.level})
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
 
             {/* Transfer Preview */}
-            {targetSection && (
+            {targetClass && (
               <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
                 <h3 className="font-semibold mb-3">Transfer Preview</h3>
                 <div className="grid gap-4 md:grid-cols-2">
@@ -499,15 +430,15 @@ export default function BulkTransfer() {
                     <p className="text-sm text-muted-foreground">Students to transfer: {selectedStudents.size}</p>
                   </div>
                   <div>
-                    <p className="text-sm text-muted-foreground">Target Section</p>
+                    <p className="text-sm text-muted-foreground">Target Class</p>
                     <p className="font-medium">
-                      {transferMode === "class" ? targetClass?.className || targetClass?.name : currentClass.className || currentClass.name} - {targetSection?.name}
+                      {targetClass?.className || targetClass?.name}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      Current enrollment: {targetSection?.currentEnrollment || 0}
+                      Current enrollment: {targetClass?.currentEnrollment || 0}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      After transfer: {(targetSection?.currentEnrollment || 0) + selectedStudents.size}
+                      After transfer: {(targetClass?.currentEnrollment || 0) + selectedStudents.size}
                     </p>
                   </div>
                 </div>
@@ -554,7 +485,7 @@ export default function BulkTransfer() {
               </Button>
               <Button
                 onClick={handleTransfer}
-                disabled={!targetSectionId || selectedStudents.size === 0 || isTransferring || (transferMode === "class" && !targetClassId)}
+                disabled={!targetClassId || selectedStudents.size === 0 || isTransferring}
               >
                 {isTransferring ? (
                   <>
