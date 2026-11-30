@@ -18,52 +18,40 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { ArrowLeft, Plus, Trash2, AlertTriangle } from 'lucide-react';
+import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { Gender } from '@/lib/types/common';
 import { NIGERIAN_STATES, getLGAsByState } from '@/lib/data/nigeria-states';
 
 const guardianSchema = z.object({
-  relationship: z.string().min(1, 'Relationship is required'),
+  relationship: z.string().optional(),
   title: z.string().optional(),
-  firstName: z.string().min(1, 'First name is required'),
-  lastName: z.string().min(1, 'Last name is required'),
-  phone: z.string().or(z.literal('')).optional(), // Make optional since account phone is used
-  email: z.string().email('Invalid email address').or(z.literal('')).optional(), // Make optional since account email is used
+  firstName: z.string().optional(),
+  lastName: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().email('Invalid email address').or(z.literal('')).optional(),
   occupation: z.string().optional(),
   address: z.string().optional(),
-});
-
-const secondaryGuardianSchema = z.object({
-  relationship: z.string().min(1, 'Relationship is required'),
-  title: z.string().optional(),
-  firstName: z.string().min(1, 'First name is required'),
-  lastName: z.string().min(1, 'Last name is required'),
-  phone: z.string().min(1, 'Phone number is required'),
-  email: z.string().min(1, 'Email is required').email('Invalid email address'),
-  occupation: z.string().min(1, 'Occupation is required'),
-  address: z.string().min(1, 'Address is required'),
-});
+}).optional(); // Make entire guardian optional
 
 const studentSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),
   lastName: z.string().min(1, 'Last name is required'),
-  middleName: z.string().min(1, 'Middle name is required'),
+  middleName: z.string().optional(), // Optional
   gender: z.nativeEnum(Gender),
   dateOfBirth: z.string().min(1, 'Date of birth is required'),
-  admissionDate: z.string().min(1, 'Admission date is required'),
-  nationality: z.string().min(1, 'Nationality is required'),
+  admissionDate: z.string().optional(), // Auto-default to today
+  nationality: z.string().optional(), // Auto-default to Nigeria
   state: z.string().min(1, 'State is required'),
   lga: z.string().min(1, 'LGA is required'),
-  religion: z.string().min(1, 'Religion is required'),
-  healthInfo: z.string().min(1, 'Health info is required'),
-  bloodGroup: z.string().min(1, 'Blood group is required'),
-  sportHouse: z.string().min(1, 'Sport house is required'),
-  studentType: z.string().min(1, 'Student type is required'),
-  address: z.string().min(1, 'Address is required'),
+  religion: z.string().optional(), // Optional
+  healthInfo: z.string().optional(), // Optional
+  bloodGroup: z.string().optional(), // Optional
+  sportHouse: z.string().optional(), // Optional
+  studentType: z.string().optional(), // Auto-default to Day
+  address: z.string().optional(), // Optional
   accountEmail: z.string().email('Invalid email address'),
-  accountPhone: z.string().min(1, 'Phone number is required'),
+  accountPhone: z.string().optional(), // Optional
   primaryGuardian: guardianSchema,
-  secondaryGuardian: secondaryGuardianSchema.optional(),
   maritalStatus: z
     .enum(['MARRIED', 'SINGLE', 'DIVORCED', 'WIDOWED', 'SEPARATED'])
     .optional(),
@@ -76,7 +64,6 @@ export default function AddStudent() {
   const navigate = useNavigate();
   const [passportPhoto, setPassportPhoto] = useState<File | null>(null);
   const [currentTerm, setCurrentTerm] = useState<any>(null);
-  const [showSecondaryGuardian, setShowSecondaryGuardian] = useState(false);
   const [selectedState, setSelectedState] = useState('');
   const [nearMatches, setNearMatches] = useState<any[]>([]);
 
@@ -106,15 +93,10 @@ export default function AddStudent() {
     resolver: zodResolver(studentSchema),
     defaultValues: {
       gender: Gender.MALE,
-      primaryGuardian: {
-        relationship: 'Father',
-        title: 'Mr.',
-        firstName: '',
-        lastName: '',
-        phone: '',
-        email: '',
-        occupation: '',
-      },
+      admissionDate: new Date().toISOString().split('T')[0], // Auto-default to today
+      nationality: 'Nigeria', // Auto-default to Nigeria
+      studentType: 'Day', // Auto-default to Day
+      primaryGuardian: undefined, // Optional
     },
   });
 
@@ -179,7 +161,6 @@ export default function AddStudent() {
       // Parent data with new guardian structure
       const parentData: any = {
         primaryGuardian: data.primaryGuardian,
-        secondaryGuardian: data.secondaryGuardian || null,
         address: data.address || null,
         maritalStatus: data.maritalStatus || null,
       };
@@ -222,23 +203,6 @@ export default function AddStudent() {
   const onSubmit = (data: StudentFormData) => {
     if (createStudentMutation.isPending) return;
     createStudentMutation.mutate(data);
-  };
-
-  const addSecondaryGuardian = () => {
-    setShowSecondaryGuardian(true);
-    setValue('secondaryGuardian', {
-      relationship: 'Mother',
-      firstName: '',
-      lastName: '',
-      phone: '',
-      email: '',
-      occupation: '',
-    });
-  };
-
-  const removeSecondaryGuardian = () => {
-    setShowSecondaryGuardian(false);
-    setValue('secondaryGuardian', undefined);
   };
 
   return (
@@ -302,7 +266,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="middleName">Middle Name *</Label>
+                    <Label htmlFor="middleName">Middle Name (Optional)</Label>
                     <Controller
                       name="middleName"
                       control={control}
@@ -360,7 +324,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="admissionDate">Admission Date *</Label>
+                    <Label htmlFor="admissionDate">Admission Date (Optional)</Label>
                     <Controller
                       name="admissionDate"
                       control={control}
@@ -384,7 +348,7 @@ export default function AddStudent() {
                 </h3>
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor="nationality">Nationality *</Label>
+                    <Label htmlFor="nationality">Nationality (Optional)</Label>
                     <Controller
                       name="nationality"
                       control={control}
@@ -468,7 +432,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="religion">Religion *</Label>
+                    <Label htmlFor="religion">Religion (Optional)</Label>
                     <Controller
                       name="religion"
                       control={control}
@@ -500,7 +464,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="healthInfo">Health Info *</Label>
+                    <Label htmlFor="healthInfo">Health Info (Optional)</Label>
                     <Controller
                       name="healthInfo"
                       control={control}
@@ -515,7 +479,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="bloodGroup">Blood Group *</Label>
+                    <Label htmlFor="bloodGroup">Blood Group (Optional)</Label>
                     <Controller
                       name="bloodGroup"
                       control={control}
@@ -547,7 +511,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="studentType">Student Type *</Label>
+                    <Label htmlFor="studentType">Student Type (Optional)</Label>
                     <Controller
                       name="studentType"
                       control={control}
@@ -573,7 +537,7 @@ export default function AddStudent() {
                     )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="sportHouse">Sport House *</Label>
+                    <Label htmlFor="sportHouse">Sport House (Optional)</Label>
                     <Controller
                       name="sportHouse"
                       control={control}
@@ -634,7 +598,7 @@ export default function AddStudent() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="accountPhone">Account Phone *</Label>
+                  <Label htmlFor="accountPhone">Account Phone (Optional)</Label>
                   <Controller
                     name="accountPhone"
                     control={control}
@@ -655,10 +619,9 @@ export default function AddStudent() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Primary Guardian (Account Holder)</CardTitle>
+            <CardTitle>Primary Guardian (Optional)</CardTitle>
             <p className="text-sm text-muted-foreground">
-              This guardian will receive portal login credentials, invoices, and
-              SMS alerts
+              Skip this section to add guardian details later when parent creates account
             </p>
           </CardHeader>
           <CardContent>
@@ -666,7 +629,7 @@ export default function AddStudent() {
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="primaryGuardian.relationship">
-                    Relationship *
+                    Relationship
                   </Label>
                   <Controller
                     name="primaryGuardian.relationship"
@@ -727,7 +690,7 @@ export default function AddStudent() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="primaryGuardian.firstName">
-                    First Name *
+                    First Name
                   </Label>
                   <Controller
                     name="primaryGuardian.firstName"
@@ -743,7 +706,7 @@ export default function AddStudent() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="primaryGuardian.lastName">Last Name *</Label>
+                  <Label htmlFor="primaryGuardian.lastName">Last Name</Label>
                   <Controller
                     name="primaryGuardian.lastName"
                     control={control}
@@ -818,182 +781,13 @@ export default function AddStudent() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Secondary Guardian (Optional)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {!showSecondaryGuardian ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={addSecondaryGuardian}
-              >
-                <Plus className="mr-2 size-4" />
-                Add Secondary Guardian
-              </Button>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.relationship">
-                      Relationship *
-                    </Label>
-                    <Controller
-                      name="secondaryGuardian.relationship"
-                      control={control}
-                      render={({ field }) => (
-                        <Select
-                          onValueChange={field.onChange}
-                          value={field.value}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Select relationship" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Father">Father</SelectItem>
-                            <SelectItem value="Mother">Mother</SelectItem>
-                            <SelectItem value="Guardian">Guardian</SelectItem>
-                            <SelectItem value="Uncle">Uncle</SelectItem>
-                            <SelectItem value="Aunt">Aunt</SelectItem>
-                            <SelectItem value="Grandparent">
-                              Grandparent
-                            </SelectItem>
-                          </SelectContent>
-                        </Select>
-                      )}
-                    />
-                    {errors.secondaryGuardian?.relationship && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.relationship.message}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.firstName">
-                      First Name *
-                    </Label>
-                    <Controller
-                      name="secondaryGuardian.firstName"
-                      control={control}
-                      render={({ field }) => (
-                        <Input id="secondaryGuardian.firstName" {...field} />
-                      )}
-                    />
-                    {errors.secondaryGuardian?.firstName && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.firstName.message}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.lastName">
-                      Last Name *
-                    </Label>
-                    <Controller
-                      name="secondaryGuardian.lastName"
-                      control={control}
-                      render={({ field }) => (
-                        <Input id="secondaryGuardian.lastName" {...field} />
-                      )}
-                    />
-                    {errors.secondaryGuardian?.lastName && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.lastName.message}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.phone">
-                      Phone Number
-                    </Label>
-                    <Controller
-                      name="secondaryGuardian.phone"
-                      control={control}
-                      render={({ field }) => (
-                        <Input id="secondaryGuardian.phone" {...field} />
-                      )}
-                    />
-                    {errors.secondaryGuardian?.phone && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.phone.message}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.email">
-                      Email Address *
-                    </Label>
-                    <Controller
-                      name="secondaryGuardian.email"
-                      control={control}
-                      render={({ field }) => (
-                        <Input
-                          id="secondaryGuardian.email"
-                          type="email"
-                          {...field}
-                        />
-                      )}
-                    />
-                    {errors.secondaryGuardian?.email && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.email.message}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.occupation">
-                      Occupation *
-                    </Label>
-                    <Controller
-                      name="secondaryGuardian.occupation"
-                      control={control}
-                      render={({ field }) => (
-                        <Input id="secondaryGuardian.occupation" {...field} />
-                      )}
-                    />
-                    {errors.secondaryGuardian?.occupation && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.occupation.message}
-                      </p>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="secondaryGuardian.address">Address *</Label>
-                    <Controller
-                      name="secondaryGuardian.address"
-                      control={control}
-                      render={({ field }) => (
-                        <Input id="secondaryGuardian.address" {...field} />
-                      )}
-                    />
-                    {errors.secondaryGuardian?.address && (
-                      <p className="text-sm text-destructive">
-                        {errors.secondaryGuardian.address.message}
-                      </p>
-                    )}
-                  </div>
-                </div>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={removeSecondaryGuardian}
-                >
-                  <Trash2 className="mr-2 size-4" />
-                  Remove Secondary Guardian
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
             <CardTitle>Household Information</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="address">Residential Address *</Label>
+                  <Label htmlFor="address">Residential Address (Optional)</Label>
                   <Controller
                     name="address"
                     control={control}
