@@ -52,6 +52,7 @@ import AcademicYearsList from './pages/admin/academic-years/List';
 import AddSession from './pages/admin/academic-years/Add';
 import SessionDetails from './pages/admin/academic-years/Details';
 import AddTerm from './pages/admin/academic-years/AddTerm';
+import CalendarList from './pages/admin/calendar/List';
 import Promotion from './pages/admin/promotion/Promotion';
 import ResultsDashboard from './pages/admin/results/Dashboard';
 import ResultsEntry from './pages/admin/results/Entry';
@@ -452,6 +453,16 @@ function AppContent() {
                   <ProtectedRoute userType="staff" allowedRoles={[StaffRole.ADMIN]}>
                     <AdminLayout>
                       <Promotion />
+                    </AdminLayout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/calendar"
+                element={
+                  <ProtectedRoute userType="staff" allowedRoles={[StaffRole.ADMIN]}>
+                    <AdminLayout>
+                      <CalendarList />
                     </AdminLayout>
                   </ProtectedRoute>
                 }

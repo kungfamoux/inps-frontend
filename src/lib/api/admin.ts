@@ -423,6 +423,31 @@ export const adminApi = {
     return apiClient.put<ApiResponse<{ session: AcademicSession; term: AcademicTerm }>>("/api/admin/config/current", { sessionId, termId });
   },
 
+  // Calendar
+  async getAllCalendars(filters?: { academicYear?: string; term?: string }): Promise<ApiResponse<any[]>> {
+    return apiClient.get<ApiResponse<any[]>>("/api/admin/config/calendars", filters);
+  },
+
+  async createCalendar(data: { academicYear: string; term: string; startDate: string; endDate: string }): Promise<ApiResponse<any>> {
+    return apiClient.post<ApiResponse<any>>("/api/admin/config/calendars", data);
+  },
+
+  async addHoliday(data: { calendarId: string; name: string; startDate: string; endDate: string; type: string }): Promise<ApiResponse<any>> {
+    return apiClient.post<ApiResponse<any>>("/api/admin/config/calendars/holidays", data);
+  },
+
+  async updateHoliday(holidayId: string, data: { name?: string; startDate?: string; endDate?: string; type?: string }): Promise<ApiResponse<any>> {
+    return apiClient.patch<ApiResponse<any>>(`/api/admin/config/calendars/holidays/${holidayId}`, data);
+  },
+
+  async deleteHoliday(holidayId: string): Promise<ApiResponse<void>> {
+    return apiClient.delete<ApiResponse<void>>(`/api/admin/config/calendars/holidays/${holidayId}`);
+  },
+
+  async importPublicHolidays(year: string, calendarId: string): Promise<ApiResponse<any>> {
+    return apiClient.post<ApiResponse<any>>("/api/admin/config/calendars/import-public-holidays", { year, calendarId });
+  },
+
   // Dashboard Statistics
   async getDashboardStats(): Promise<ApiResponse<DashboardStats>> {
     return apiClient.get<ApiResponse<DashboardStats>>("/api/admin/dashboard/stats");
