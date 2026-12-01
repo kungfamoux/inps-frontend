@@ -444,10 +444,6 @@ export const adminApi = {
     return apiClient.delete<ApiResponse<void>>(`/api/admin/config/calendars/holidays/${holidayId}`);
   },
 
-  async importPublicHolidays(year: string, calendarId: string): Promise<ApiResponse<any>> {
-    return apiClient.post<ApiResponse<any>>("/api/admin/config/calendars/import-public-holidays", { year, calendarId });
-  },
-
   // Dashboard Statistics
   async getDashboardStats(): Promise<ApiResponse<DashboardStats>> {
     return apiClient.get<ApiResponse<DashboardStats>>("/api/admin/dashboard/stats");
